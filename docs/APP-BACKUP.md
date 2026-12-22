@@ -100,6 +100,12 @@ const kept =
   least a day of the file. Prices are in [STORAGE-BACKENDS.md](STORAGE-BACKENDS.md), §6.
 - **Memory.** A backup is built in memory and uploaded as one body, in either form. It is the
   restore that has to fit a phone.
+- **A write list that is a database of its own.** A database opened with `OrbitDBAccessController`
+  keeps its write list in a second database. Pass `orbitdb` (or list that database too) and it goes
+  into the backup beside the database it guards; the guarded one's metadata names it as
+  `accessController`, and a restore joins the list's grants before the entries they admit. A
+  restore accepts it among "these books" without being named. Without either, `buildAppBackup`
+  refuses with `AccessControllerNotArchivedError` (#214).
 - **Progress.** `buildAppBackup({ onProgress })` reports the bundle's stages and then `sealing`;
   `restoreAppBackup({ onProgress })` the restore's. `isAppBackup(bytes)` says whether bytes carry
   the `OSBA` magic, before anything is parsed.

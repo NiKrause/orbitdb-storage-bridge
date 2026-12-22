@@ -14,6 +14,7 @@ credential or the network unless its row says so; the live ones skip themselves 
 | `restore-cid.test.js` | a database from a CID, with no Storacha client anywhere | `npm test -- test/restore-cid.test.js` |
 | `restore-from-blocks.test.js` | several databases in one backup, and back | |
 | `restored-can-write.test.js` | the restored device writes, and the original takes it | |
+| `access-controller-database.test.js` | a write list kept in a database of its own (`OrbitDBAccessController`): backed up with the database it guards, in increments and in an application backup, and back on a device that has nothing, where the granted writer's entry verifies and he writes on; refused, not incomplete, without a way to reach it | |
 | `extract-identity-blocks.test.js` | where a backup finds the identity that signed the entries | |
 | `backup-bundle.test.js` | what a browser pays to back up | |
 | `dehydrate.test.js`, `pointer-ipns.test.js` | a database where a second device finds it, with nothing but a key | |

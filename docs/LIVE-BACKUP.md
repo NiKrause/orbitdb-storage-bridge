@@ -154,6 +154,37 @@ await live.start();
 - `collectIncrement(watched, { sequence, base, previous, blocks })` is exported for a caller that
   ships by other means: it returns the blocks, the manifest and the root, or `null`.
 - `stop({ flush: true })` ships once more before stopping.
+- `orbitdb`: the node the databases are open in. A database whose write list is a database of its
+  own is watched with it, found here: [next section](#a-write-list-that-is-a-database-of-its-own).
+
+### A write list that is a database of its own
+
+`OrbitDBAccessController` keeps the write list and its grants in a second database, a keyvalue
+store; the guarded database's manifest names it `/orbitdb/<cid>`. Opening the guarded database
+opens that one, so a device that has nothing needs its manifest and access controller to open
+anything, and its entries to admit any writer the owner granted. Increments carry all of it
+(#214):
+
+```js
+const live = createLiveBackup({
+  databases: { project }, // opened with OrbitDBAccessController
+  backend,
+  orbitdb, // where the write list's database is found
+});
+```
+
+- On the first flush the write list's database is watched with the database it guards: its grants
+  count as updates, ship in increments of their own, and survive a restart in the state like any
+  database's heads. `unwatch(project)` lets it go again, unless it was watched by name.
+- `orbitdb.open(address)` hands back the instance the controller opened for itself, with the
+  application's options (a sealed list stays sealed). Listing that database with the others, or
+  `watch()`ing it, works without `orbitdb`.
+- With neither, the flush fails with `AccessControllerNotArchivedError` and ships nothing, and so
+  does `start()`. Earlier builds sent the increment without the list, and it restored only on a node
+  that still had it.
+- The guarded database's entry in the metadata names the list as `accessController`.
+- A block of an access controller this node cannot read fails the flush
+  (`AccessControllerMissingError`) instead of being left out.
 
 ## When the backend is unreachable
 
@@ -236,6 +267,9 @@ blocks }`). Increments are ordered by `sequence`; for each database the heads of
 - Joining merges: what is in the node stays, what the increments hold is added. A head whose entries
   are missing — an increment skipped in the middle — is reported by `restoreFromBlocks` as a head
   that could not be joined.
+- A write list that is a database of its own is not opened by the restore: the guarded database
+  opens it through the controller the application registered, and the list's heads are joined into
+  that instance before the guarded database's own heads, whose writers it admits.
 
 The whole path from an empty device, the listing on Aleph included, is the second diagram in
 [APP-BACKUP.md](APP-BACKUP.md#the-restore-both-shapes); its lower branch is this section.
@@ -257,6 +291,11 @@ await live.rebase(); // what came back is not shipped again
 
 `blockstore` is where the application's own (non-dag-cbor) blocks go; without it they are counted
 in `skippedRaw` and left out, since OrbitDB's log storage does not take them.
+
+For a database whose write list is a database of its own, pass `orbitdb` as well: increments that
+carry the list's grants join them first, into the instance the controller holds, and say so in
+`accessController: { address, joined, heads }`. Without `orbitdb` they are refused before anything
+is written.
 
 ## What it costs on Aleph
 
