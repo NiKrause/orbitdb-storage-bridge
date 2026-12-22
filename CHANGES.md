@@ -63,6 +63,37 @@
   nothing here: counting the recovery example's own `npm test` would make the check vacuous, so that
   is asserted too.
 
+### Fixed
+
+- **A database whose write list is a database of its own is backed up with it (#214).**
+  `OrbitDBAccessController` keeps the write list and its grants in a second database, and the
+  manifest names it `/orbitdb/<cid>`. The backup stripped `/ipfs/` from that name, found nothing
+  under the rest, and went on without a word (`live-backup.js`) or with a warning
+  (`extract-blocks.js`). On a device that had nothing, the restored database then did not open,
+  and every entry of a granted writer would have been refused. Le-Space/pad's private projects
+  are made this way.
+  - **Increments.** `createLiveBackup({ orbitdb })` watches the write list's database along with
+    the database it guards: its grants ship as increments of their own, and every increment of
+    the guarded database carries the list's manifest and access controller. `unwatch()` lets the
+    list go with the last database it was watched for.
+  - **Application backups and bundles.** `buildAppBackup({ orbitdb })` and
+    `bundleDatabases(databases, { orbitdb })` put that database into the backup beside the one it
+    guards. A restore accepts it among "these books" without its address being named.
+  - **Restore.** The guarded database's metadata names the list as `accessController`.
+    `restoreFromBlocks`, `restoreFromStoredBlocks` and `restoreFromIncrements` do not open the list
+    themselves: the guarded database opens it through the controller the application registered
+    (a sealed list stays sealed, heads kept where the application keeps them), and the list's heads
+    are joined into that instance before the guarded database's own.
+    `joinIncrements(database, { orbitdb })` does the same for a database that stays open.
+  - **Refused instead of incomplete.** Without `orbitdb`, and without the list among the
+    databases, these fail with `AccessControllerNotArchivedError` and ship nothing.
+    `extractDatabaseBlocks` refuses such a database unless the caller takes the list along
+    (`accessControllerAlongside`), so a one-database backup (`backupDatabaseCAR`, `backupDatabase`,
+    `dehydrate`) of it fails instead of going out unable to restore anywhere but here. A block of
+    any access controller this node cannot read fails with `AccessControllerMissingError`; a
+    controller of a kind the package does not know is still taken along when its block is here,
+    and never refused.
+
 ## 0.28.1 (2026-11-11)
 
 ### Fixed
