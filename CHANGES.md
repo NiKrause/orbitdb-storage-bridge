@@ -4,6 +4,26 @@
 
 ### Added
 
+- **An archive controller without a UI: `createArchive()` (`/archive`, #212).** The steps a
+  backup panel needs, lifted out of Le-Space/simple-todo's `archived01`: unlock, back up, list
+  what the store keeps, restore it on a device that has nothing, read the credits, delete.
+  The host hands in its databases, its node, an `open` for what a restore brings back, its
+  storage and `unlock()`. It draws nothing.
+  - **No keys here.** `unlock()` answers with `seal`/`unseal` (or a non-extractable AES-GCM
+    `CryptoKey`), `refFor(address)` and, for Aleph, a `signer`. Key bytes and an extractable key
+    are refused. The key derivation stays in the app (WebCrypto has no secp256k1).
+  - **Sealed everywhere.** Every increment goes out through `withEncryption`. Every value
+    written through the host's `storage` is sealed too: the chain's state, the choice of store,
+    the owner, and a Pinata or Lighthouse key.
+  - **Two modes, one chain of increments.** `manual` ships one on `backupNow()`; `live` ships a
+    few seconds after a write, as `archived01` does. On a device without state, the store's
+    newest increment says where the numbering stands.
+  - **Stores**: `aleph` (the STORE in the same call, an `owner` that pays for a delegate, a
+    pending STORE followed until Aleph decides, a refused one fails the backup), `pinata`,
+    `lighthouse`, `memory`, and the host's own as `{ kind, create }`.
+  - **Events without secrets**: `state`, `shipped`, `restored` (with the way it came back),
+    `error`, `credits`. Documented in [docs/ARCHIVE.md](docs/ARCHIVE.md).
+
 - **A sealed backup restored as it arrives, in the memory of a frame and a block (#187).**
   Restoring held the backup three times: the fetched file, its plaintext, and the blocks on
   their way into the blockstore. For Le-Space/belege's 720 MB that is over 2 GB, and a phone's

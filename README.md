@@ -57,6 +57,7 @@ entry is the Storacha-era class and the helpers it grew.
 | `/extract-blocks` | `extractDatabaseBlocks`, `bundleDatabases`: one database's blocks, or several databases' in one bundle |
 | `/app-backup` | one sealed file for an application: `buildAppBackup`, `openAppBackup`, `restoreAppBackup`, `readAppBackupHeader`, `isAppBackup` |
 | `/live-backup` | increments: `createLiveBackup`, `collectIncrement`, `readIncrement`, `mergeIncrements`, `restoreFromIncrements`, `joinIncrements`, and `advanceConfirmation` / `reconcileConfirmation` for a store that refuses later |
+| `/archive` | `createArchive`: the controller a backup panel needs, without the panel — unlock, back up by hand or live, list, restore on an empty device, credits, delete ([docs/ARCHIVE.md](docs/ARCHIVE.md)) |
 | `/dehydrate` | `dehydrate`, `hydrate`: a database where a second device finds it from a secret alone |
 | `/pointer-ipns` | `publishPointer`, `resolvePointer`: the IPNS pointer `dehydrate` publishes, under a name derived from a seed |
 | `/gateway-fetch` | `fetchFromGateways`: bytes by CID over HTTP, verified against the CID; `streamFromGateways`: the same as they arrive, picked up where a connection dropped |
@@ -130,6 +131,7 @@ Galaxy A57 with the same key brought the database back and wrote to it. Source:
 | [docs/CAR-BACKUP.md](docs/CAR-BACKUP.md) | the CAR as the unit of every backup, and the Storacha-era timestamped listing |
 | [docs/APP-BACKUP.md](docs/APP-BACKUP.md) | an application's backup in one sealed file: several databases, a keyring header, kept on Aleph from the browser, restored by merging |
 | [docs/LIVE-BACKUP.md](docs/LIVE-BACKUP.md) | increments between two full backups: what was written since the last one, shipped as one small CAR, with nobody clicking and no peer online |
+| [docs/ARCHIVE.md](docs/ARCHIVE.md) | an archive controller without a UI: what a host hands in, sealed storage, the two modes, Aleph's STORE and credits, restoring and deleting, the events |
 | [SVELTE-COMPONENTS.md](SVELTE-COMPONENTS.md) | the browser components — older than this repository's copy of them; [docs/STORACHA-UI-HISTORY.md](docs/STORACHA-UI-HISTORY.md) records what each piece could do and where it went |
 | [docs/POST-QUANTUM.md](docs/POST-QUANTUM.md) | what a quantum computer would and would not break: the encryption holds, the signatures do not, and the restore is gated on the AEAD rather than on a signature |
 | [docs/LOGGING.md](docs/LOGGING.md) | debug namespaces, in Node and in a browser |
