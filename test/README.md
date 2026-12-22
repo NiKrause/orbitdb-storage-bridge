@@ -22,6 +22,7 @@ credential or the network unless its row says so; the live ones skip themselves 
 | `live-backup.test.js` | increments: what was written since the last one, and the restore from a chain | |
 | `app-backup.test.js` | an application's backup in one sealed file, and back | |
 | `app-backup-stream.test.js` | the same sealed in frames and restored as it arrives: a wrong key or other books before a block is stored, a damaged file before a database is opened; the backup in one piece still restores | |
+| `archive-controller.test.js` | the archive controller (`createArchive`): back up, list, restore on an empty node with the same address and heads; nothing unsealed in the host's storage; live increments; Aleph's STORE confirmed or refused, an owner that pays, credits, FORGET (against the Aleph stub) | |
 | `streamed-restore-memory.test.js` | 100 MiB restored under 32 MiB of buffers, where the restore in one piece holds over 200; each in a process of its own (`helpers/restore-memory.js`) | |
 | `gateway-fetch.test.js`, `peer-fetch.test.js` | fetching by CID: a gateway that is wrong rather than down; peers instead of a gateway | |
 | `gateway-stream.test.js` | a file as it arrives: picked up where a connection dropped, refused at the end when it is not the file; the peers going on at the byte the gateway stopped at | |

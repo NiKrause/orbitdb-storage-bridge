@@ -47,7 +47,7 @@ and the reason two of them may point backwards.
 | wrappers | `mirror` 234 (write to several), `encryption` 297 (the service holds ciphertext), `frames` 495 (the same in frames, opened as it arrives) | the contract |
 | choosing one | `choose` 186, `resolve` 82 | the contract, and every driver — late |
 | moving bytes | `gateway-fetch` 243, `peer-fetch` 391, `courier-sync` 1312, `memory-courier` 105, `pointer-ipns` 234 | nothing of ours, bar the logger |
-| operations | `backup-car` 1291, `restore-cid` 578, `extract-blocks` 331, `app-backup` 300, `live-backup` 865, `dehydrate` 188 | everything below |
+| operations | `backup-car` 1291, `restore-cid` 578, `extract-blocks` 331, `app-backup` 300, `live-backup` 865, `dehydrate` 188, and on top of `live-backup` the controller `archive` (#212) | everything below |
 | the old entry | `orbitdb-storacha-bridge.js` 2793 | everything below, and `backup-car` late |
 | cross-cutting | `logger` 128, `utils` 316, and the small shared pieces `backup-helpers` 87, `backup-metadata` 40, `block-bytes` 39 | nothing above them |
 
@@ -90,6 +90,7 @@ asserts both halves on every run, with one name on its allow-list — see rule 3
 | `backends/choose` | every provider, and `mirror` | a page bundles the one its reader picked, not all five |
 | `backends/resolve` | `choose`, `storacha` | the same, for the older options-shaped API |
 | `dehydrate` | `backup-car`, `restore-cid`, `encryption`, `gateway-fetch` | a page that only *publishes a pointer* pays for neither half |
+| `archive` | `backends/choose`, and `backends/aleph-pin` for Aleph only | a page that archives to Pinata ships no Aleph code; Aleph's STORE, its status, the listing per account and FORGET have no place in the backend contract, so the controller reaches for them by name — the one module outside `backends/` that does, and only late |
 | `backup-car` | `orbitdb-storacha-bridge` | the space-side helpers live in the old entry, which pulls in ~88 kB gzipped of Storacha client |
 | `orbitdb-storacha-bridge` | `backup-car` | the edge back, which would otherwise close a cycle |
 
