@@ -1,11 +1,15 @@
 // Two backups of a synthetic OrbitDB database, made by this package's own code:
 //   out/plain.car    the CAR as it is, its root the database's manifest
+//   out/tiny.car     one block in a CAR below 127 bytes
 //   out/sealed.bin   the same database as an app backup, sealed with AES-GCM
 // Nothing in them is real, because whatever is uploaded is public.
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { webcrypto } from "node:crypto";
+import { CID } from "multiformats/cid";
+import * as raw from "multiformats/codecs/raw";
+import { sha256 } from "multiformats/hashes/sha2";
 import { buildAppBackup } from "../../lib/app-backup.js";
 import { createCARFromBlocks } from "../../lib/backup-car.js";
 import { extractDatabaseBlocks } from "../../lib/extract-blocks.js";
@@ -45,6 +49,14 @@ try {
     key,
   });
   await writeFile(join(out, "plain.car"), car);
+  const few = webcrypto.getRandomValues(new Uint8Array(8));
+  const cid = CID.createV1(raw.code, await sha256.digest(few));
+  const tiny = await createCARFromBlocks(
+    new Map([[cid.toString(), { cid, bytes: few }]]),
+    cid.toString(),
+  );
+  if (tiny.length >= 127) throw new Error(`tiny.car has ${tiny.length} bytes`);
+  await writeFile(join(out, "tiny.car"), tiny);
   await writeFile(join(out, "sealed.bin"), sealed.bytes);
   const inner = [...blocks.keys()].find((cid) => cid !== manifestCID);
   await writeFile(
@@ -54,6 +66,7 @@ try {
         root: manifestCID,
         inner,
         blocks: blocks.size,
+        tinyBytes: tiny.length,
         plainBytes: car.length,
         sealedBytes: sealed.bytes.length,
       },

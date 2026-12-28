@@ -10,8 +10,9 @@ import {
   flushTelemetry,
   recordUploadResult,
 } from "filecoin-pin/core/telemetry";
+import { CarReader } from "@ipld/car";
 import { createWalletClient, custom } from "viem";
-import { generatePrivateKey } from "viem/accounts";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { signTypedData } from "viem/actions";
 
 const say = (error) => String(error?.message ?? error).slice(0, 600);
@@ -24,6 +25,12 @@ const attempt = async (work) => {
 };
 const synthetic = (length) =>
   Uint8Array.from({ length }, (_, n) => (n * 31 + 7) % 251);
+
+const digest = async (bytes) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+const sessions = {};
 
 const violations = [];
 document.addEventListener("securitypolicyviolation", (event) =>
@@ -170,6 +177,156 @@ window.spike = {
     };
   },
 
-  executeUpload,
+  // The owner's own steps, through the injected wallet: deposit and approval, then a session key.
+  fund: (pieceSizes) =>
+    attempt(async () => {
+      const [owner] = await window.ethereum.request({
+        method: "eth_requestAccounts",
+      });
+      const synapse = Synapse.create({
+        account: owner,
+        chain: calibration,
+        transport: custom(window.ethereum),
+        source: "filecoin-pin",
+      });
+      const { costs, transaction } = await synapse.storage.prepare({
+        pieceSizes: pieceSizes.map(BigInt),
+      });
+      const done = {
+        deposit: String(costs.depositNeeded),
+        approval: costs.needsFwssMaxApproval,
+        sent: transaction != null,
+      };
+      if (transaction) await transaction.execute();
+      return done;
+    }),
+
+  login: (name, seconds) =>
+    attempt(async () => {
+      const [owner] = await window.ethereum.request({
+        method: "eth_requestAccounts",
+      });
+      const privateKey = generatePrivateKey();
+      const wallet = createWalletClient({
+        account: owner,
+        chain: calibration,
+        transport: custom(window.ethereum),
+      });
+      const expiresAt = BigInt(Math.floor(Date.now() / 1000) + seconds);
+      const start = performance.now();
+      await SessionKey.loginSync(wallet, {
+        address: privateKeyToAccount(privateKey).address,
+        expiresAt,
+      });
+      sessions[name] = {
+        walletAddress: owner,
+        sessionKey: privateKey,
+        expiresAt: Number(expiresAt),
+      };
+      return {
+        seconds: Math.round((performance.now() - start) / 1000),
+        expiresAt: Number(expiresAt),
+      };
+    }),
+
+  // One backup, uploaded by a session key or by the paying account itself.
+  upload: ({
+    file,
+    wrapped,
+    session,
+    privateKey,
+    telemetry = false,
+    copies = 2,
+  }) =>
+    attempt(async () => {
+      configureTelemetry({ disabled: !telemetry });
+      const events = [];
+      const start = performance.now();
+      const at = () => Math.round((performance.now() - start) / 100) / 10;
+      let bytes = new Uint8Array(
+        await (await fetch(`/out/${file}`)).arrayBuffer(),
+      );
+      let rootCid;
+      if (wrapped)
+        ({ carBytes: bytes, rootCid } = await createCarFromFile(
+          new File([bytes], "backup"),
+        ));
+      const car = await CarReader.fromBytes(bytes);
+      rootCid ??= (await car.getRoots())[0];
+      const inner = [];
+      for await (const cid of car.cids())
+        if (!cid.equals(rootCid)) inner.push(cid.toString());
+      const log =
+        (level) =>
+        (...args) =>
+          level &&
+          events.push({
+            at: at(),
+            log: level,
+            text: args
+              .map((a) =>
+                typeof a === "string" ? a : say(a?.error ?? a?.event ?? ""),
+              )
+              .join(" "),
+          });
+      const logger = {
+        debug: log(),
+        info: log(),
+        warn: log("warn"),
+        error: log("error"),
+      };
+      const auth = session
+        ? {
+            walletAddress: sessions[session].walletAddress,
+            sessionKey: sessions[session].sessionKey,
+          }
+        : { privateKey };
+      // The key's scopes are read from the chain here, before anything is sent.
+      const synapse = await initializeSynapse(
+        { ...auth, chain: calibration },
+        logger,
+      );
+      const result = await executeUpload(synapse, bytes, rootCid, {
+        logger,
+        copies,
+        onProgress: ({ type, data }) =>
+          type !== "uploadProgress" &&
+          events.push({
+            at: at(),
+            type,
+            provider:
+              data?.providerId == null ? undefined : String(data.providerId),
+          }),
+      });
+      await flushTelemetry();
+      return {
+        seconds: at(),
+        root: rootCid.toString(),
+        inner,
+        bytes: bytes.length,
+        sha256: await digest(bytes),
+        confirmedAt: Date.now(),
+        events,
+        result: JSON.parse(
+          JSON.stringify(result, (_, value) =>
+            typeof value === "bigint" ? String(value) : value,
+          ),
+        ),
+      };
+    }),
+
+  // A copy, straight from its provider.
+  fetchBack: (url) =>
+    attempt(async () => {
+      const start = performance.now();
+      const response = await fetch(url, { cache: "no-store" });
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      return {
+        status: response.status,
+        bytes: bytes.length,
+        sha256: await digest(bytes),
+        ms: Math.round(performance.now() - start),
+      };
+    }),
 };
 document.title = "ready";
