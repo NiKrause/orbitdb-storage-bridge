@@ -1,0 +1,22 @@
+{
+  "name": "filecoin-pin-browser-spike",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Measures filecoin-pin in a real browser page on calibration (issue #216). Not published, not a driver.",
+  "type": "module",
+  "scripts": {
+    "car": "node make-car.mjs",
+    "bundle": "node measure-bundle.mjs",
+    "offline": "node measure-offline.mjs"
+  },
+  "dependencies": {
+    "@filoz/synapse-core": "0.13.5",
+    "@filoz/synapse-sdk": "3.3.2",
+    "filecoin-pin": "3.1.0",
+    "viem": "2.58.15"
+  },
+  "devDependencies": {
+    "playwright-core": "1.61.1",
+    "vite": "8.4.6"
+  }
+}

@@ -103,6 +103,46 @@ inherits the FOC economics and the wallet requirement from §2. Its IPFS Pinning
 explicitly **beta, not for production** (no quotas, no rate limits, in-memory state), so treat the
 library/CLI as the integration surface, not the pinning API.
 
+### Measured in a browser page
+
+Issue #216, on 2026-12-28, with `filecoin-pin` 3.1.0, `@filoz/synapse-sdk` 3.3.2, `@filoz/synapse-core`
+0.13.5, `@hugomrdias/commp-wasm` 0.1.5 and `viem` 2.58.15, built with Vite 8.4.6. Browsers: Chromium 149,
+Firefox 151 and WebKit 26.5, as Playwright 1.61.1 ships them. All three gave the same answers. The page and
+its scripts are in [`spikes/filecoin-pin-browser`](../spikes/filecoin-pin-browser/README.md).
+
+| Question | State | Result |
+| --- | --- | --- |
+| Bundle of a page that uploads one CAR | measured | 214 kB gzip (799 kB raw) through `filecoin-pin/core/*`; 271 kB (995 kB) through the package's main entry |
+| The same with `createCarFromFile`, for a sealed blob | measured | 267 kB gzip (985 kB raw) |
+| For comparison | measured | raw Synapse SDK 194 kB gzip, `viem` alone 89 kB |
+| Does PieceCID hashing need WebAssembly | measured | Yes. Under Le-Space/pad's CSP it fails on the page; with `'wasm-unsafe-eval'` added it works |
+| Telemetry | measured in part | Left on, one `POST` to `betterstackdata.com`; with `configureTelemetry({ disabled: true })`, none. The outcome reported was made up, not that of a real upload |
+| Wallet under `frame-src 'none'` | measured | An injected `window.ethereum` signs; an iframe is blocked, and loads once the directive allows it |
+| Session key | measured in part | The owner signs one transaction, `login`, for four permissions; it lasts 3600 s by default. Uploading with the key: not measured |
+| Upload of two copies, retrieval by PieceCID, `cid.contact`, Kubo, uploads below 127 bytes | not measured | Each needs an upload, and that needs a funded calibration account |
+
+What follows from it:
+
+- **The `.wasm` is not a file.** It is base64 inside the JavaScript, so looking for `.wasm` files finds
+  nothing. The import succeeds under a strict CSP, and the error comes with the first hash.
+- **A worker is a way around the CSP change, for some hosts.** pad sets its policy in a `<meta>` tag, which
+  a worker loaded from the same origin does not inherit: there the hash worked with pad's policy unchanged.
+  Where the policy is a response header on every file, the worker fails like the page. Only the hash was run
+  in a worker, not an upload.
+- **One harmless CSP report remains.** `zod`, which Synapse brings along, probes `new Function("")` once and
+  catches the refusal. A page that collects CSP violations will see it.
+- **`initializeSynapse()` cannot use an injected wallet.** It sends `eth_signTypedData_v4` to the RPC
+  endpoint, which refuses it. `Synapse.create({ transport: custom(window.ethereum) })` asks the wallet, and
+  `executeUpload` takes the instance that returns.
+- **A plain CAR and a sealed one need different handling.** `createCarFromFile` wraps a sealed backup as a
+  UnixFS file and refuses a CAR. The root of this package's plain CAR is the OrbitDB manifest, which names
+  the log entries nowhere, so fetching that root alone cannot bring the log back.
+- **Calibration has two approved providers**, 2 and 9, both in Cheltenham and both under `ezpdpz.net`. Two
+  copies there are two data sets with one operator.
+- **Price of a first backup**, read from the chain for 2.5 MB: a deposit of 0.62 USDFC per copy, of which
+  0.50 is the refundable reserve and 0.12 the 30-day lockup. One-time fees of 0.036 USDFC are listed
+  apart from it.
+
 ## 4. Lighthouse
 
 [`@lighthouse-web3/sdk`](https://www.npmjs.com/package/@lighthouse-web3/sdk) v0.4.7, released
