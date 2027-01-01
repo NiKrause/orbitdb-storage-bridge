@@ -9,13 +9,15 @@
     "car": "node make-car.mjs",
     "bundle": "node measure-bundle.mjs",
     "offline": "node measure-offline.mjs",
-    "upload": "node measure-upload.mjs"
+    "upload": "node measure-upload.mjs",
+    "kubo": "node measure-kubo.mjs"
   },
   "dependencies": {
     "@filoz/synapse-core": "0.13.5",
     "@filoz/synapse-sdk": "3.3.2",
     "@ipld/car": "5.5.0",
     "filecoin-pin": "3.1.0",
+    "multiformats": "14.0.8",
     "viem": "2.58.15"
   },
   "devDependencies": {

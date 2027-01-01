@@ -11,6 +11,9 @@ npm run bundle     # bundle size after tree shaking
 npm run offline    # WebAssembly under a CSP, telemetry, wallets, session keys
 npm run account    # makes a throwaway calibration key once, shows its address and balances
 npm run upload     # uploads and fetches back; needs test FIL and test USDFC on that address
+node measure-upload.mjs worker   # a whole upload in a worker, under pad's policy unchanged
+node measure-providers.mjs       # every block by its own CID, from each provider
+npm run kubo       # fetches the uploads with three throwaway Kubo nodes; needs `ipfs` on the PATH
 ```
 
 `npm run offline` needs the browsers of the `playwright-core` version pinned here. It reads the calibration
@@ -20,5 +23,5 @@ chain, sends no transaction and answers the telemetry host itself, so nothing re
 it and accepts only the one that belongs to that address.
 
 `npm run upload` sends transactions on calibration only. The key lies in `.env.calibration`, which git
-ignores, and is never printed. Never put a key there that holds real money: the page under test gets to see
-it. Whatever is uploaded is public. Results go to `out/`, which is not committed.
+ignores, and is never printed; the page sees only a wallet that signs, never the key. Never put a key there
+that holds real money. Whatever is uploaded is public. Results go to `out/`, which is not committed.

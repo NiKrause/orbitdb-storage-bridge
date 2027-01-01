@@ -12,7 +12,11 @@ import {
 } from "filecoin-pin/core/telemetry";
 import { CarReader } from "@ipld/car";
 import { createWalletClient, custom } from "viem";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import {
+  generatePrivateKey,
+  privateKeyToAccount,
+  toAccount,
+} from "viem/accounts";
 import { signTypedData } from "viem/actions";
 
 const say = (error) => String(error?.message ?? error).slice(0, 600);
@@ -31,6 +35,27 @@ const digest = async (bytes) =>
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 const sessions = {};
+
+/** The injected wallet as a viem account, the shape initializeSynapse() can use. */
+const walletAccount = async () => {
+  const [address] = await window.ethereum.request({
+    method: "eth_requestAccounts",
+  });
+  const wallet = createWalletClient({
+    account: address,
+    chain: calibration,
+    transport: custom(window.ethereum),
+  });
+  const refuse = async () => {
+    throw new Error("only typed data goes through this account");
+  };
+  return toAccount({
+    address,
+    signMessage: refuse,
+    signTransaction: refuse,
+    signTypedData: (typed) => wallet.signTypedData(typed),
+  });
+};
 
 const violations = [];
 document.addEventListener("securitypolicyviolation", (event) =>
@@ -229,12 +254,12 @@ window.spike = {
       };
     }),
 
-  // One backup, uploaded by a session key or by the paying account itself.
+  // One backup, uploaded with a session key, or with the paying account signing each step.
   upload: ({
     file,
     wrapped,
     session,
-    privateKey,
+    inWorker = false,
     telemetry = false,
     copies = 2,
   }) =>
@@ -280,24 +305,42 @@ window.spike = {
             walletAddress: sessions[session].walletAddress,
             sessionKey: sessions[session].sessionKey,
           }
-        : { privateKey };
-      // The key's scopes are read from the chain here, before anything is sent.
-      const synapse = await initializeSynapse(
-        { ...auth, chain: calibration },
-        logger,
-      );
-      const result = await executeUpload(synapse, bytes, rootCid, {
-        logger,
-        copies,
-        onProgress: ({ type, data }) =>
-          type !== "uploadProgress" &&
-          events.push({
-            at: at(),
-            type,
-            provider:
+        : { account: await walletAccount() };
+      const progress = (type, provider) =>
+        events.push({ at: at(), type, provider });
+      let result;
+      if (inWorker) {
+        result = await new Promise((resolve, reject) => {
+          const worker = new Worker(
+            new URL("./upload-worker.js", import.meta.url),
+            { type: "module" },
+          );
+          worker.onerror = (event) =>
+            reject(new Error(`worker: ${event.message || "blocked"}`));
+          worker.onmessage = ({ data }) => {
+            if (data.event) progress(data.event.type, data.event.provider);
+            else if (data.error) reject(new Error(data.error));
+            else resolve(data.result);
+          };
+          worker.postMessage({ bytes, root: rootCid.toString(), auth, copies });
+        });
+      } else {
+        // The key's scopes are read from the chain here, before anything is sent.
+        const synapse = await initializeSynapse(
+          { ...auth, chain: calibration },
+          logger,
+        );
+        result = await executeUpload(synapse, bytes, rootCid, {
+          logger,
+          copies,
+          onProgress: ({ type, data }) =>
+            type !== "uploadProgress" &&
+            progress(
+              type,
               data?.providerId == null ? undefined : String(data.providerId),
-          }),
-      });
+            ),
+        });
+      }
       await flushTelemetry();
       return {
         seconds: at(),
@@ -305,7 +348,7 @@ window.spike = {
         inner,
         bytes: bytes.length,
         sha256: await digest(bytes),
-        confirmedAt: Date.now(),
+        startedAt: Math.round(performance.timeOrigin + start),
         events,
         result: JSON.parse(
           JSON.stringify(result, (_, value) =>

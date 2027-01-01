@@ -1,6 +1,7 @@
 // Two backups of a synthetic OrbitDB database, made by this package's own code:
 //   out/plain.car    the CAR as it is, its root the database's manifest
 //   out/tiny.car     one block in a CAR below 127 bytes
+//   out/small.car    the same just above 127 bytes
 //   out/sealed.bin   the same database as an app backup, sealed with AES-GCM
 // Nothing in them is real, because whatever is uploaded is public.
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -17,6 +18,25 @@ import { createHeliaOrbitDB } from "../../lib/utils.js";
 
 const out = join(import.meta.dirname, "out");
 await mkdir(out, { recursive: true });
+
+// Fresh random bytes each time, so that no index has seen the CID before.
+for (const [name, size] of [
+  ["tiny", 8],
+  ["small", 40],
+]) {
+  const bytes = webcrypto.getRandomValues(new Uint8Array(size));
+  const cid = CID.createV1(raw.code, await sha256.digest(bytes));
+  const car = await createCARFromBlocks(
+    new Map([[cid.toString(), { cid, bytes }]]),
+    cid.toString(),
+  );
+  if (car.length < 127 !== (name === "tiny"))
+    throw new Error(`${name}.car has ${car.length} bytes`);
+  await writeFile(join(out, `${name}.car`), car);
+  console.log(`${name}.car ${car.length} bytes`);
+}
+if (process.argv[2] === "small") process.exit(0); // leaves the two large backups alone
+
 const work = await mkdtemp(join(tmpdir(), "fp-spike-"));
 const back = process.cwd();
 process.chdir(work); // OrbitDB writes its directories where it is started
@@ -49,14 +69,6 @@ try {
     key,
   });
   await writeFile(join(out, "plain.car"), car);
-  const few = webcrypto.getRandomValues(new Uint8Array(8));
-  const cid = CID.createV1(raw.code, await sha256.digest(few));
-  const tiny = await createCARFromBlocks(
-    new Map([[cid.toString(), { cid, bytes: few }]]),
-    cid.toString(),
-  );
-  if (tiny.length >= 127) throw new Error(`tiny.car has ${tiny.length} bytes`);
-  await writeFile(join(out, "tiny.car"), tiny);
   await writeFile(join(out, "sealed.bin"), sealed.bytes);
   const inner = [...blocks.keys()].find((cid) => cid !== manifestCID);
   await writeFile(
@@ -66,7 +78,7 @@ try {
         root: manifestCID,
         inner,
         blocks: blocks.size,
-        tinyBytes: tiny.length,
+
         plainBytes: car.length,
         sealedBytes: sealed.bytes.length,
       },
