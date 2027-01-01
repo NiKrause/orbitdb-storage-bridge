@@ -65,8 +65,9 @@ keeps a fixed **30-day prepaid lockup** — fall below it and the provider may s
 
 **Limitations**
 
-- **Minimum 127 bytes per upload.** Individual OrbitDB blocks fall under that, and one on-chain piece
-  per block would be absurd anyway. CAR-only, in practice.
+- **Below 127 bytes an upload is stored but not indexed.** Synapse SDK 3.3.2 accepts it (measured in §3), but
+  it cannot be found by its CID. Individual OrbitDB blocks fall under that, and one on-chain piece per block
+  would be absurd anyway. CAR-only, in practice.
 - **On-chain write path.** Every backup is a transaction: a wallet, FIL for gas, and a confirmation
   wait. "Incremental backup after each database mutation" (README use case 3) becomes a per-mutation
   gas cost. Batching, or a pointer record like the one `pointer-ipns` publishes, stops being an
@@ -102,6 +103,65 @@ stays gateway-shaped, and the p2p-first restore path in this library keeps worki
 inherits the FOC economics and the wallet requirement from §2. Its IPFS Pinning Service API daemon is
 explicitly **beta, not for production** (no quotas, no rate limits, in-memory state), so treat the
 library/CLI as the integration surface, not the pinning API.
+
+### Measured in a browser page
+
+Issue #216, with `filecoin-pin` 3.1.0, `@filoz/synapse-sdk` 3.3.2, `@filoz/synapse-core` 0.13.5,
+`@hugomrdias/commp-wasm` 0.1.5 and `viem` 2.58.15, built with Vite 8.4.6. What needs no upload was measured
+on 2026-12-28 in Chromium 149, Firefox 151 and WebKit 26.5, as Playwright 1.61.1 ships them; all three gave
+the same answers. The uploads ran on 2027-01-01 from Chromium 149 on the calibration testnet, with synthetic
+data. That machine was busy and behind a VPN, so read the times as upper bounds. The page and its scripts are
+in [`spikes/filecoin-pin-browser`](../spikes/filecoin-pin-browser/README.md).
+
+| Question | State | Result |
+| --- | --- | --- |
+| Bundle of a page that uploads one CAR | measured | 214 kB gzip (799 kB raw) through `filecoin-pin/core/*`; 271 kB (995 kB) through the package's main entry |
+| The same with `createCarFromFile`, for a sealed blob | measured | 267 kB gzip (985 kB raw) |
+| For comparison | measured | raw Synapse SDK 194 kB gzip, `viem` alone 89 kB |
+| Does PieceCID hashing need WebAssembly | measured | Yes. Under Le-Space/pad's CSP it fails on the page; with `'wasm-unsafe-eval'` added it works |
+| Telemetry | measured | With `configureTelemetry({ disabled: true })` a whole upload sent nothing to a telemetry host; left on, one `POST` to `betterstackdata.com` (answered locally, not sent out) |
+| Upload of a CAR this package built, two copies | measured | 2.5 MB, both copies confirmed on chain: 123 s for the sealed backup, which created two data sets, 84 s for the plain one, which reused them |
+| Time until `cid.contact` lists the root | measured | 81 s and 41 s after the first provider had the bytes. That is 6 s after the on-chain confirmation, and 17 s before it |
+| Are inner blocks listed | measured | Yes, all 3 of the sealed backup and the 5 asked of the plain one |
+| Retrieval by PieceCID | measured | Byte-exact from both providers, for all three uploads |
+| Retrieval by CID from the provider's `/ipfs` | measured | All 43 blocks of the plain CAR, by their own CIDs, from both providers. About 20 in quick succession are answered, then `429` |
+| Retrieval by root CID with a stock Kubo 0.42.0 | measured | The sealed backup came back byte-exact in 87 s. The plain CAR's root and an inner block came in 66 s, as single blocks. An earlier try, on a busier machine with failing name lookups, timed out after 150 s |
+| The same with DHT-only routing, and with HTTPS retrieval turned off | measured | Nothing within 150 s, while a control file from the public network arrived in 14 s. The providers are found through the index and answer over HTTPS only |
+| Session key | measured | The owner signs one transaction, `login`, for four permissions; it lasts 3600 s by default. After that the page uploaded without asking the wallet once. With an expired key the contract refuses (`InvalidSignature`), but only after the provider has received the bytes |
+| The same without a session key | measured | The owner signs three times per upload (typed data, no transaction) |
+| Upload below 127 bytes | measured | A CAR of 104 bytes is stored, confirmed on chain and byte-exact by PieceCID, but neither provider indexed it, in two tries: no `/ipfs`, no `cid.contact`. A CAR of 136 bytes was indexed like the large ones |
+| Wallet under `frame-src 'none'` | measured | An injected `window.ethereum` signs; an iframe is blocked, and loads once the directive allows it |
+
+What follows from it:
+
+- **The `.wasm` is not a file.** It is base64 inside the JavaScript, so looking for `.wasm` files finds
+  nothing. The import succeeds under a strict CSP, and the error comes with the first hash.
+- **A worker avoids the CSP change, for some hosts.** pad sets its policy in a `<meta>` tag, which a worker
+  loaded from the same origin does not inherit. A whole upload, hashing included, ran in such a worker with
+  pad's policy unchanged, both copies byte-exact (Chromium; the hash alone in all three browsers). Where the
+  policy is a response header on every file, the worker fails like the page.
+- **One harmless CSP report remains.** `zod`, which Synapse brings along, probes `new Function("")` once and
+  catches the refusal. A page that collects CSP violations will see it.
+- **`initializeSynapse()` does not take an injected wallet as it is.** Given the address, it sends
+  `eth_signTypedData_v4` to the RPC endpoint, which refuses it. Either use
+  `Synapse.create({ transport: custom(window.ethereum) })`, or wrap the wallet with viem's `toAccount()` so
+  that `signTypedData` goes to it. The plain upload above ran the second way.
+- **A plain CAR and a sealed one need different handling.** `createCarFromFile` wraps a sealed backup as a
+  UnixFS file and refuses a CAR. The root of this package's plain CAR is the OrbitDB manifest, which names
+  the log entries nowhere: asked for that root as a CAR, a provider returns one block of 43. The sealed
+  backup comes back whole that way, in 4 blocks. Its CAR has the same size but not the same bytes, so only
+  the PieceCID gives back what was uploaded.
+- **Restore in one request, not block by block.** The rate limit makes a restore that walks the log slow,
+  and the `429` carries no CORS header, so a page sees a network error instead of the status.
+- **An upload that returns is not always findable.** `executeUpload` reports `complete: true` together with
+  `ipniValidated: false`. The 104-byte upload did. A driver
+  has to look at both, and `minBlobSize: 127` stays right for restore by root CID.
+- **Calibration has two approved providers**, 2 and 9, both in Cheltenham and both under `ezpdpz.net`. Two
+  copies there are two data sets with one operator.
+- **Price of a first backup**, read from the chain for 2.5 MB: a deposit of 0.62 USDFC per copy, of which
+  0.50 is the refundable reserve and 0.12 the 30-day lockup. One-time fees of 0.036 USDFC are listed
+  apart from it. The owner also funds Filecoin Pay. This account had approved the
+  storage service before; a new one does that once as well.
 
 ## 4. Lighthouse
 
