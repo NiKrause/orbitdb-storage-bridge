@@ -16,6 +16,9 @@ npm run upload     # uploads and fetches back; needs test FIL and test USDFC on 
 `npm run offline` needs the browsers of the `playwright-core` version pinned here. It reads the calibration
 chain, sends no transaction and answers the telemetry host itself, so nothing reaches it.
 
+`node account.mjs import <address>` takes an existing test account instead: it asks for the key without showing
+it and accepts only the one that belongs to that address.
+
 `npm run upload` sends transactions on calibration only. The key lies in `.env.calibration`, which git
 ignores, and is never printed. Never put a key there that holds real money: the page under test gets to see
 it. Whatever is uploaded is public. Results go to `out/`, which is not committed.
